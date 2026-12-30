@@ -68,7 +68,10 @@ button.link { border:0; padding:0; background:none; text-decoration:underline; f
 .who { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:12px; font-size:14px; min-height:84px; }
 .who b { display:block; }
 .who div { text-align:left; overflow-wrap:anywhere; }
-#jp { -webkit-text-security:disc; }
+#jbox { position:sticky; bottom:0; background:var(--card); padding:12px 0 4px; }
+#jbox input { width:auto; }
+.new { margin:10px 0; border:2px solid var(--go); }
+.wa { background:var(--go); color:#fff; font-weight:600; text-decoration:none; padding:10px 16px; border-radius:7px; }
 .who .when { grid-column:1/-1; font-weight:600; }
 .legend { display:flex; align-items:center; gap:6px; font-size:13px; color:var(--soft); }
 .legend i { width:90px; height:12px; border:1px solid #7d8c85; background:linear-gradient(90deg,#fff,var(--free)); }
@@ -100,7 +103,6 @@ const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pad = n => String(n).padStart(2, '0');
 const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const MYTZ = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 let toastT;
 function toast(m, bad) {
@@ -129,18 +131,6 @@ async function rpc(fn, args) {
 }
 
 /* time helpers */
-const fmts = {};
-function tzOffset(ms, tz) {
-  fmts[tz] = fmts[tz] || new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: 'numeric',
-    day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' });
-  const p = {};
-  for (const x of fmts[tz].formatToParts(ms)) p[x.type] = +x.value;
-  return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - ms;
-}
-function toUtc(wall, tz) {
-  const u = wall - tzOffset(wall, tz);
-  return wall - tzOffset(u, tz);
-}
 const clock = m => new Date(Date.UTC(2026, 0, 1, 0, m)).toLocaleTimeString([], { timeZone: 'UTC', hour: 'numeric', minute: '2-digit' });
 const iso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const dayParts = k => {
@@ -149,12 +139,6 @@ const dayParts = k => {
   return { top: DOW[d.getUTCDay()], sub: d.toLocaleDateString([], { timeZone: 'UTC', month: 'short', day: 'numeric' }) };
 };
 const dayLabel = k => { const p = dayParts(k); return p.sub ? `${p.top}, ${p.sub}` : p.top; };
-function zones(...must) {
-  const l = Intl.supportedValuesOf ? Intl.supportedValuesOf('timeZone') : [];
-  return [...new Set([...must, ...l])].sort();
-}
-const zoneOpts = (sel, ...must) => zones(sel, ...must).map(z => `<option${z === sel ? ' selected' : ''}>${esc(z)}</option>`).join('');
-
 /* press and drag over a block of cells: get(cell) reads it, show(cell, on) draws it, done(cells, on) commits it */
 function painter(box, sel, get, show, done) {
   let st = null;
@@ -191,7 +175,7 @@ const randSlug = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), x =
 function homePage() {
   const today = new Date(); today.setHours(0, 0, 0, 0);
   const start = new Date(today); start.setDate(start.getDate() - start.getDay());
-  const picked = new Set(), week = new Set();
+  const picked = new Set(Array.from({ length: 7 }, (_, i) => { const d = new Date(today); d.setDate(d.getDate() + i + 1); return iso(d); })), week = new Set();
   let mode = 'dates', custom = false;
   const rnd = randSlug();
   const hours = (from, to, sel) => Array.from({ length: to - from + 1 }, (_, i) => from + i)
@@ -205,7 +189,7 @@ function homePage() {
       <select id="mode" aria-label="Type of days"><option value="dates">Specific dates</option><option value="week">Days of the week</option></select>
       <div class="row between" id="nav" style="margin:12px 0"><button type="button" id="prev" aria-label="Earlier weeks">‹</button><b id="month"></b><button type="button" id="next" aria-label="Later weeks">›</button></div>
       <div class="cal" id="cal" style="margin-top:12px"></div>
-      <p class="soft" style="margin:10px 0 0"><span id="count"></span> Tap a day, or drag across several.</p>
+      <p class="soft" style="margin:10px 0 0"><span id="count"></span> Tap a day, or drag across several. <button type="button" class="link" id="clear">Clear</button></p>
     </section>
     <section class="card">
       <h2>Details</h2>
@@ -214,7 +198,6 @@ function homePage() {
       <div class="linkbox"><span>${esc(HOME.replace(/^https?:\/\//, ''))}?</span><input id="slug" maxlength="40" autocomplete="off" autocapitalize="none" spellcheck="false"></div>
       <div class="row"><div class="grow"><label for="t0">No earlier than</label><select id="t0">${hours(0, 23, 9)}</select></div>
       <div class="grow"><label for="t1">No later than</label><select id="t1">${hours(1, 24, 17)}</select></div></div>
-      <div id="tzbox"><label for="tz">Time zone</label><select id="tz">${zoneOpts(MYTZ)}</select></div>
       <button class="main" id="go" style="margin-top:18px;width:100%">Create event</button>
     </section>
   </form>
@@ -223,7 +206,7 @@ function homePage() {
   const count = () => { const n = set().size; $('#count').textContent = n ? `${n} day${n > 1 ? 's' : ''} picked.` : ''; };
   const cal = $('#cal');
   function draw() {
-    $('#nav').hidden = $('#tzbox').hidden = mode === 'week';
+    $('#nav').hidden = mode === 'week';
     if (mode === 'week') {
       cal.innerHTML = DOW.map((d, i) => `<div class="d${week.has('' + i) ? ' on' : ''}" data-k="${i}" data-r="0" data-c="${i}">${d}</div>`).join('');
       return count();
@@ -246,6 +229,7 @@ function homePage() {
     count();
   });
   const shift = n => { start.setDate(start.getDate() + n); draw(); };
+  $('#clear').onclick = () => { set().clear(); draw(); };
   $('#prev').onclick = () => shift(-28);
   $('#next').onclick = () => shift(28);
   $('#mode').onchange = e => { mode = e.target.value; draw(); };
@@ -262,7 +246,8 @@ function homePage() {
     for (let i = 1; ; i++) {
       const slug = i === 1 ? base : i < 6 ? `${base}_${i}` : `${base.slice(0, 32)}_${randSlug()}`;
       try {
-        await rpc('meet_create', { p_slug: slug, p_name: name, p_mode: mode, p_days: days, p_t0: t0, p_t1: t1, p_tz: $('#tz').value });
+        await rpc('meet_create', { p_slug: slug, p_name: name, p_mode: mode, p_days: days, p_t0: t0, p_t1: t1, p_tz: 'local' });
+        store('meet_new', slug);
         location.href = '?' + slug;
         return;
       } catch (err) {
@@ -286,39 +271,33 @@ async function eventPage(slug) {
   document.title = ev.name + ' · Meet';
   store('meet_recent', [{ slug, name: ev.name }, ...(store('meet_recent') || []).filter(r => r.slug !== slug)].slice(0, 12));
   const link = HOME + '?' + slug;
-  let me = store('meet_me_' + slug), my = new Set(), dirty = false, saving = false, edits = 0, saveT, view = MYTZ, first = 0, focus = null, shown = 0;
+  let me = store('meet_me_' + slug), my = new Set(), dirty = false, saving = false, edits = 0, saveT, first = 0, focus = null, shown = 0;
+  const isNew = store('meet_new') === slug;
+  store('meet_new', null);
   let L;
 
   app.innerHTML = `<div class="row between"><h1 dir="auto">${esc(ev.name)}</h1><button id="share" class="main">Share link</button></div>
   <p class="soft" id="sum"></p>
-  ${ev.mode === 'dates' ? `<div class="row"><span class="soft">Times shown in</span><select id="tz" aria-label="Time zone" style="width:auto;max-width:260px">${zoneOpts(MYTZ, ev.tz)}</select></div>` : ''}
+  ${isNew ? `<section class="card new"><h2>Your event is ready. Send it out:</h2><div class="linkbox"><input id="copyme" readonly aria-label="Event link" value="${esc(link)}"></div>
+    <div class="row" style="margin-top:10px"><a class="wa" id="wa" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(`When can you make it? ${ev.name}\n${link}`)}">Send on WhatsApp</a><button id="copy">Copy link</button></div></section>` : ''}
   <div class="tabs"><button data-t="mine">My times</button><button data-t="all">Everyone</button></div>
   <div class="row between" id="pager" style="margin-top:16px"><button id="back">‹ Earlier</button><span class="soft" id="range"></span><button id="fwd">Later ›</button></div>
-  <div class="two ev" data-tab="${me || !ev.people.length ? 'mine' : 'all'}">
-    <section class="card" id="minecard"><div id="who"></div><div class="grid" id="mine"></div></section>
+  <div class="two ev" data-tab="mine">
+    <section class="card" id="minecard"><div id="who"></div><div class="grid" id="mine"></div>
+      <div id="jbox"><form id="join" class="row"><input id="jn" class="grow" maxlength="40" dir="auto" autocomplete="name" aria-label="Your name" placeholder="Your name"><button class="main">Save</button></form></div></section>
     <section class="card" id="allcard"><div class="row between"><h2 style="margin:0">Everyone</h2><span class="legend"><span>0</span><i></i><span id="max"></span></span></div>
       <div class="grid" id="all"></div><div class="who" id="names"></div></section>
   </div>
   <section class="card" style="margin-top:16px"><h2>Best times</h2><div id="best"></div></section>`;
 
   function layout() {
-    const cells = {}, mins = new Set(), where = {};
-    ev.days.forEach((day, i) => {
-      const base = ev.mode === 'dates' ? Date.parse(day + 'T00:00Z') : 0;
-      for (let m = ev.t0; m < ev.t1; m += 15) {
-        const s = i * 96 + m / 15;
-        let k = day, q = m;
-        if (ev.mode === 'dates' && view !== ev.tz) {
-          const u = toUtc(base + m * 60000, ev.tz), w = new Date(u + tzOffset(u, view));
-          k = w.toISOString().slice(0, 10);
-          q = w.getUTCHours() * 60 + w.getUTCMinutes();
-        }
-        (cells[k] = cells[k] || {})[q] = s;
-        where[s] = { k, q };
-        mins.add(q);
-      }
+    const cells = {}, where = {}, mins = [];
+    for (let q = ev.t0; q < ev.t1; q += 15) mins.push(q);
+    ev.days.forEach((k, i) => {
+      cells[k] = {};
+      for (const q of mins) { const s = i * 96 + q / 15; cells[k][q] = s; where[s] = { k, q }; }
     });
-    L = { cells, where, days: Object.keys(cells).sort(), mins: [...mins].sort((a, b) => a - b) };
+    L = { cells, where, days: [...ev.days], mins };
   }
   function gridHtml(cols) {
     let h = '<div></div>' + cols.map(k => { const p = dayParts(k); return `<div class="dh">${p.top}<small>${p.sub}</small></div>`; }).join('');
@@ -390,43 +369,47 @@ async function eventPage(slug) {
     }).join('')}</ol>` : '<p class="soft" style="margin:0">Nothing marked yet.</p>';
   }
   function who() {
-    $('#mine').hidden = !me;
-    if (me) {
-      $('#who').innerHTML = `<div class="row between"><h2 style="margin:0"><bdi>${esc(me.name)}</bdi>'s times</h2><span class="soft" id="saved"></span></div>
-        <p class="soft" style="margin:4px 0">Drag over the times you are free. Drag again to clear. It saves by itself.</p>
-        <div class="row"><button class="link" id="switch">Not you?</button><button class="link" id="leave">Remove my answer</button></div>`;
-      $('#switch').onclick = async () => { await save(); if (!dirty) signOut(); };
-      $('#leave').onclick = async () => {
-        if (!confirm(`Remove ${me.name} from this event?`)) return;
-        clearTimeout(saveT);
-        try {
-          await rpc('meet_leave', { p_slug: slug, p_name: me.name, p_pass: me.pass });
-          ev.people = ev.people.filter(p => p.name !== me.name);
-          dirty = false;
-          signOut();
-        } catch (e) { toast(e.message, true); }
-      };
+    $('#jbox').hidden = !!me;
+    if (!me) {
+      $('#who').innerHTML = `<h2 style="margin:0">When are you free?</h2><p class="soft" style="margin:4px 0">Drag over the times you can make it, then add your name.</p>`;
       return;
     }
-    $('#who').innerHTML = `<h2>Add your times</h2><form id="join">
-      <label for="jn">Your name</label><input id="jn" maxlength="40" dir="auto" autocomplete="off">
-      <label for="jp">Password (optional)</label><input id="jp" type="text" maxlength="60" autocomplete="off" autocapitalize="none" spellcheck="false">
-      <p class="soft" style="margin-top:6px">Only for this event, so nobody else can change your answer. Coming back? Use the same name.</p>
-      <button class="main">Continue</button></form>`;
-    $('#join').onsubmit = async e => {
-      e.preventDefault();
-      const pass = $('#jp').value, b = $('#join button');
-      b.disabled = true;
+    $('#who').innerHTML = `<div class="row between"><h2 style="margin:0"><bdi>${esc(me.name)}</bdi>'s times</h2><span class="soft" id="saved"></span></div>
+      <p class="soft" style="margin:4px 0">Drag to add times, drag again to clear. It saves by itself.</p>
+      <div class="row"><button class="link" id="switch">Not you?</button><button class="link" id="leave">Remove my answer</button></div>`;
+    $('#switch').onclick = async () => { await save(); if (!dirty) signOut(); };
+    $('#leave').onclick = async () => {
+      if (!confirm(`Remove ${me.name} from this event?`)) return;
+      clearTimeout(saveT);
       try {
-        const name = await rpc('meet_join', { p_slug: slug, p_name: $('#jn').value, p_pass: pass });
-        const fresh = await rpc('meet_state', { p_slug: slug });
-        if (fresh) ev = fresh;
-        me = { name, pass };
-        store('meet_me_' + slug, me);
-        load(); who(); build();
-      } catch (err) { toast(err.message, true); b.disabled = false; }
+        await rpc('meet_leave', { p_slug: slug, p_name: me.name, p_pass: '' });
+        ev.people = ev.people.filter(p => p.name !== me.name);
+        dirty = false;
+        signOut();
+      } catch (e) { toast(e.message, true); }
     };
   }
+  $('#join').onsubmit = async e => {
+    e.preventDefault();
+    const typed = $('#jn').value.trim(), b = $('#join button');
+    if (!typed) { $('#jn').focus(); return toast('Add your name', true); }
+    b.disabled = true;
+    try {
+      const fresh = await rpc('meet_state', { p_slug: slug });
+      if (fresh) ev = fresh;
+      const old = ev.people.find(p => p.name.toLowerCase() === typed.toLowerCase());
+      if (old && old.slots.length && my.size && !confirm(`${old.name} already answered. If that is you, OK replaces the old times with these. If not, press Cancel and add a last name.`)) return;
+      const name = await rpc('meet_join', { p_slug: slug, p_name: typed, p_pass: '' });
+      if (!old) ev.people.push({ name, slots: [] });
+      me = { name };
+      store('meet_me_' + slug, me);
+      store('meet_name', name);
+      if (my.size) { dirty = true; edits++; } else load();
+      who(); paint();
+      await save();
+    } catch (err) { toast(err.message, true); }
+    finally { b.disabled = false; }
+  };
   function signOut() { me = null; my = new Set(); store('meet_me_' + slug, null); who(); paint(); }
   const load = () => { my = new Set(ev.people.find(p => p.name === me.name)?.slots); };
   const status = t => { const s = $('#saved'); if (s) s.textContent = t; };
@@ -437,7 +420,7 @@ async function eventPage(slug) {
     status('Saving…');
     const sent = [...my], name = me.name;
     try {
-      await rpc('meet_save', { p_slug: slug, p_name: name, p_pass: me.pass, p_slots: sent });
+      await rpc('meet_save', { p_slug: slug, p_name: name, p_pass: '', p_slots: sent });
       const p = ev.people.find(x => x.name === name);
       if (p) p.slots = sent;
       status('Saved');
@@ -451,8 +434,9 @@ async function eventPage(slug) {
   }
   const painting = painter($('#mine'), '.c[data-s]', c => my.has(+c.dataset.s), (c, on) => c.classList.toggle('on', on), (cells, on) => {
     for (const c of cells) my[on ? 'add' : 'delete'](+c.dataset.s);
-    dirty = true;
     edits++;
+    if (!me) return;
+    dirty = true;
     paint();
     clearTimeout(saveT);
     saveT = setTimeout(save, 500);
@@ -462,16 +446,18 @@ async function eventPage(slug) {
   $('#all').addEventListener('click', look);
   $('#back').onclick = () => { first -= shown; build(); };
   $('#fwd').onclick = () => { first += shown; build(); };
-  if ($('#tz')) $('#tz').onchange = e => { view = e.target.value; first = 0; layout(); build(); };
   const tabs = t => { $('.ev').dataset.tab = t; $$('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === t)); };
   $$('.tabs button').forEach(b => b.onclick = () => tabs(b.dataset.t));
-  $('#share').onclick = async () => {
+  const copy = async () => { try { await navigator.clipboard.writeText(link); toast('Link copied'); } catch (e) { prompt('Copy this link', link); } };
+  if (isNew) $('#copy').onclick = copy;
+  $('#jn').value = store('meet_name') || '';
+  $('#share').onclick = () => {
     if (navigator.share && matchMedia('(pointer:coarse)').matches) { navigator.share({ title: ev.name, text: `When can you make it? ${ev.name}`, url: link }).catch(() => {}); return; }
-    try { await navigator.clipboard.writeText(link); toast('Link copied'); } catch (e) { prompt('Copy this link', link); }
+    copy();
   };
   let lastW = innerWidth;
   addEventListener('resize', () => { if (innerWidth !== lastW && !painting()) { lastW = innerWidth; build(); } });
-  addEventListener('beforeunload', e => { if (dirty || saving) { save(); e.preventDefault(); } });
+  addEventListener('beforeunload', e => { if (dirty || saving || (!me && my.size)) { save(); e.preventDefault(); } });
   setInterval(async () => {
     if (document.hidden || dirty || saving || painting()) return;
     const seen = edits;
